@@ -12,11 +12,13 @@ namespace Handline
     /// <summary>
     /// Motion-capture stage for the Handline project in Unity 6000.0.82f1.
     /// A local camera feeds MoveNet MultiPose Lightning, which returns up to six
-    /// people. The stage draws the body from the shoulders to the ankles.
+    /// people. The stage shows that camera and draws the body from the shoulders
+    /// to the ankles. Show Webcam and Show Skeleton on this component turn either
+    /// layer off so a game can keep the capture and hide the picture, the pose, or both.
     /// MoveNet measures each hand at the wrist and has no finger joints, so the
     /// hand marker is that wrist and no fingers are invented.
-    /// Nose, eye, and ear points are erased before drawing. The camera picture
-    /// is never shown, never written to disk, and never sent off the device.
+    /// Nose, eye, and ear points are erased before the skeleton is drawn. The
+    /// camera picture is not written to disk and is not sent off the device.
     /// The Unity scene is Assets/Scenes/Camera_MoCap.unity.
     /// </summary>
     [DisallowMultipleComponent]
@@ -38,8 +40,24 @@ namespace Handline
         const float SlotMatchDistance = 0.35f;
         const string MultiModelFile = "movenet_multipose.tflite";
         const string SingleModelFile = "movenet_lightning.tflite";
-        const string PrivacyNotice = "On this device only. The camera picture is not shown or saved. Faces are not kept.";
+        const string PictureShown = "On this device only. The webcam is on the stage and is not saved.";
+        const string PictureHidden = "On this device only. The webcam is hidden and is not saved.";
         const string HandNotice = "Each hand is the wrist. MoveNet Lightning has no finger joints, so none are drawn.";
+
+        /// <summary>
+        /// Draws the webcam on the stage. Uncheck this on the Camera_MoCap object
+        /// when a game should keep the picture off the screen.
+        /// </summary>
+        [Header("Fit this to your game")]
+        [Tooltip("Draw the webcam on the stage. Uncheck to hide the picture.")]
+        [SerializeField] bool showWebcam = true;
+
+        /// <summary>
+        /// Draws the skeleton over the webcam. Uncheck this on the Camera_MoCap
+        /// object when a game should keep the pose invisible.
+        /// </summary>
+        [Tooltip("Draw the skeleton on the stage. Uncheck to hide the pose.")]
+        [SerializeField] bool showSkeleton = true;
 
         static readonly int[] Bones =
         {
@@ -82,15 +100,21 @@ namespace Handline
         WebCamTexture webcam;
         RectTransform canvasRect;
         RectTransform stage;
+        RawImage webcamView;
         Image[][] lines;
         Image[][] dots;
+        Text privacyText;
         Text countText;
         Text statusText;
         Texture2D whiteTex;
+        Texture2D webcamTex;
         Sprite whiteSprite;
         Color32[] sensorPixels;
         Color32[] crop;
+        Color32[] displayPixels;
+        Color32[] blankPixels;
         byte[] loadedBytes;
+        bool webcamPictureLive;
 
         string modelLabel = "";
         string modelError;
@@ -163,6 +187,7 @@ namespace Handline
         void Update()
         {
             if (!ready) return;
+            ApplyDisplayOptions();
             LayoutStage();
             PollKeys();
             if (!cameraHeldOff && engine != null) ScanDevices();
@@ -205,6 +230,7 @@ namespace Handline
             WipePixels();
             if (whiteSprite != null) Destroy(whiteSprite);
             if (whiteTex != null) Destroy(whiteTex);
+            if (webcamTex != null) Destroy(webcamTex);
         }
 
         /// <summary>
@@ -276,6 +302,7 @@ namespace Handline
             ReleaseEngine();
             ClearCrowd();
             WipePixels();
+            HideWebcam();
             ShowCount(0);
             SetStatus(message);
         }
@@ -458,6 +485,7 @@ namespace Handline
                 if (filled == null) return;
                 if (filled != sensorPixels) sensorPixels = filled;
                 FillCrop(sensorPixels, sw, sh);
+                PresentWebcam();
                 if (engine != null)
                 {
                     crowdCount = engine.TryRead(crop, CropSize, crowd, MaxPeople);
@@ -507,7 +535,8 @@ namespace Handline
 
         /// <summary>
         /// Center-crops the sensor image into the upright square MoveNet reads.
-        /// The square is the model input. It is not copied onto a texture.
+        /// The square is the model input. When Show Webcam is on, that same square
+        /// is copied onto the stage and then the pixel buffers are cleared.
         /// </summary>
         void FillCrop(Color32[] source, int srcWidth, int srcHeight)
         {
@@ -748,11 +777,87 @@ namespace Handline
 
         /// <summary>
         /// Fills the camera buffers with empty pixels after each estimate.
+        /// The stage texture keeps the current picture only while Show Webcam is on.
         /// </summary>
         void WipePixels()
         {
             if (sensorPixels != null) Array.Clear(sensorPixels, 0, sensorPixels.Length);
             if (crop != null) Array.Clear(crop, 0, crop.Length);
+            if (displayPixels != null) Array.Clear(displayPixels, 0, displayPixels.Length);
+        }
+
+        /// <summary>
+        /// Copies the upright crop onto the stage, with the first texture row at the bottom,
+        /// so the picture matches the skeleton. Does nothing to the crop MoveNet just read.
+        /// </summary>
+        void PresentWebcam()
+        {
+            if (!showWebcam || crop == null)
+            {
+                HideWebcam();
+                return;
+            }
+
+            int count = CropSize * CropSize;
+            if (displayPixels == null || displayPixels.Length != count)
+            {
+                displayPixels = new Color32[count];
+            }
+
+            for (int y = 0; y < CropSize; y++)
+            {
+                int src = y * CropSize;
+                int dst = (CropSize - 1 - y) * CropSize;
+                for (int x = 0; x < CropSize; x++)
+                {
+                    displayPixels[dst + x] = crop[src + x];
+                }
+            }
+
+            if (webcamTex == null)
+            {
+                webcamTex = new Texture2D(CropSize, CropSize, TextureFormat.RGBA32, false);
+                webcamTex.wrapMode = TextureWrapMode.Clamp;
+                webcamTex.filterMode = FilterMode.Bilinear;
+                if (webcamView != null) webcamView.texture = webcamTex;
+            }
+
+            webcamTex.SetPixels32(displayPixels);
+            webcamTex.Apply(false);
+            webcamPictureLive = true;
+            if (webcamView != null) webcamView.enabled = true;
+        }
+
+        /// <summary>
+        /// Takes the picture off the stage and clears the texture so a hidden webcam
+        /// does not leave the last frame on screen.
+        /// </summary>
+        void HideWebcam()
+        {
+            if (webcamView != null) webcamView.enabled = false;
+            if (!webcamPictureLive || webcamTex == null) return;
+            int count = CropSize * CropSize;
+            if (blankPixels == null || blankPixels.Length != count)
+            {
+                blankPixels = new Color32[count];
+            }
+
+            webcamTex.SetPixels32(blankPixels);
+            webcamTex.Apply(false);
+            webcamPictureLive = false;
+        }
+
+        /// <summary>
+        /// Applies the Inspector checkboxes immediately, including during Play.
+        /// </summary>
+        void ApplyDisplayOptions()
+        {
+            if (privacyText != null)
+            {
+                privacyText.text = showWebcam ? PictureShown : PictureHidden;
+            }
+
+            if (!showWebcam) HideWebcam();
         }
 
         /// <summary>
@@ -765,7 +870,8 @@ namespace Handline
         }
 
         /// <summary>
-        /// Opens one camera at a modest size. The picture is read for MoveNet and is not assigned to a view.
+        /// Opens one camera at a modest size. The picture is read for MoveNet.
+        /// Show Webcam decides whether that picture is also drawn on the stage.
         /// </summary>
         void OpenCamera(int index)
         {
@@ -874,6 +980,14 @@ namespace Handline
             stageImage.color = StageColor;
             stageImage.raycastTarget = false;
 
+            GameObject webcamObject = new GameObject("Webcam", typeof(RectTransform), typeof(RawImage));
+            webcamObject.transform.SetParent(stage, false);
+            webcamView = webcamObject.GetComponent<RawImage>();
+            webcamView.color = Color.white;
+            webcamView.raycastTarget = false;
+            webcamView.enabled = false;
+            Stretch(webcamView.rectTransform);
+
             int boneCount = Bones.Length / 2;
             int bodyCount = (int)JointId.Count - (int)JointId.LeftShoulder;
             lines = new Image[MaxPeople][];
@@ -901,10 +1015,10 @@ namespace Handline
 
             Text title = MakeText("Title", canvasRect, font, "Motion capture", 28, TextAnchor.UpperLeft, Cream);
             Place(title.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -28f), new Vector2(520f, 36f));
-            Text privacy = MakeText("Privacy", canvasRect, font, PrivacyNotice, 16, TextAnchor.UpperLeft, Muted);
-            privacy.horizontalOverflow = HorizontalWrapMode.Wrap;
-            privacy.verticalOverflow = VerticalWrapMode.Overflow;
-            Place(privacy.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -68f), new Vector2(760f, 24f));
+            privacyText = MakeText("Privacy", canvasRect, font, showWebcam ? PictureShown : PictureHidden, 16, TextAnchor.UpperLeft, Muted);
+            privacyText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            privacyText.verticalOverflow = VerticalWrapMode.Overflow;
+            Place(privacyText.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -68f), new Vector2(860f, 24f));
             Text hands = MakeText("Hands", canvasRect, font, HandNotice, 16, TextAnchor.UpperLeft, Muted);
             hands.horizontalOverflow = HorizontalWrapMode.Wrap;
             Place(hands.rectTransform, new Vector2(0f, 1f), new Vector2(36f, -96f), new Vector2(860f, 24f));
@@ -915,9 +1029,11 @@ namespace Handline
             statusText = MakeText("Status", canvasRect, font, "Starting…", 18, TextAnchor.LowerLeft, Cream);
             statusText.horizontalOverflow = HorizontalWrapMode.Wrap;
             statusText.verticalOverflow = VerticalWrapMode.Overflow;
-            Place(statusText.rectTransform, new Vector2(0f, 0f), new Vector2(36f, 58f), new Vector2(1100f, 28f));
-            Text help = MakeText("Help", canvasRect, font, "C next camera    F mirror    Q rotate    Esc stop    Enter start", 16, TextAnchor.LowerLeft, Muted);
-            Place(help.rectTransform, new Vector2(0f, 0f), new Vector2(36f, 28f), new Vector2(1100f, 24f));
+            Place(statusText.rectTransform, new Vector2(0f, 0f), new Vector2(36f, 78f), new Vector2(1100f, 28f));
+            Text help = MakeText("Help", canvasRect, font, "C next camera    F mirror    Q rotate    Esc stop    Enter start\nShow Webcam and Show Skeleton are on this object. Uncheck either one.", 16, TextAnchor.LowerLeft, Muted);
+            help.horizontalOverflow = HorizontalWrapMode.Wrap;
+            help.verticalOverflow = VerticalWrapMode.Overflow;
+            Place(help.rectTransform, new Vector2(0f, 0f), new Vector2(36f, 24f), new Vector2(1100f, 48f));
         }
 
         /// <summary>
@@ -943,7 +1059,7 @@ namespace Handline
             float height = stage.sizeDelta.y;
             for (int person = 0; person < MaxPeople; person++)
             {
-                bool show = slotUsed[person] && HasBody(stable[person]) && width > 2f && height > 2f;
+                bool show = showSkeleton && slotUsed[person] && HasBody(stable[person]) && width > 2f && height > 2f;
                 DrawPerson(person, show ? stable[person] : null, show, width, height);
             }
         }
@@ -1074,6 +1190,8 @@ namespace Handline
             if (knownDeviceCount > 0) line += "  ·  camera " + (cameraIndex + 1) + " of " + knownDeviceCount;
             if (!mirror) line += "  ·  mirror off";
             if (extraRotation != 0) line += "  ·  rotated " + extraRotation + "°";
+            if (!showWebcam) line += "  ·  webcam hidden";
+            if (!showSkeleton) line += "  ·  skeleton hidden";
             SetStatus(line);
         }
 

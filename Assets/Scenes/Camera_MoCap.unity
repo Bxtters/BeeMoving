@@ -166,6 +166,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7c2a9e14b6d84f0aa1c3e5d7b9f02468, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  showWebcam: 1
+  showSkeleton: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

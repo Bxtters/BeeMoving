@@ -10,13 +10,18 @@ This repository folder is that same Unity project if you already have it checked
 2. Leave the project alone until the first import finishes. It needs an internet connection once, so Package Manager can download TensorFlow Lite.
 3. `Assets/Scenes/Camera_MoCap.unity` opens by itself. Press Play.
 
-Turn Continuity Camera on before you press Play, then press **C** to use the phone. If the skeleton is sideways, press **Q**. If your left and right hands feel swapped, press **F**. The stage does not show the camera picture.
+Turn Continuity Camera on before you press Play, then press **C** to use the phone. If the skeleton is sideways, press **Q**. If your left and right hands feel swapped, press **F**. The stage shows the webcam with the skeleton on top. Select the **Camera_MoCap** object and uncheck **Show Webcam** or **Show Skeleton** to hide either layer.
 
 ## Motion capture
 
-`Assets/Scenes/Camera_MoCap.unity` is the motion-capture scene. The `Camera_MoCap` object in that scene reads MoveNet MultiPose Lightning from `Assets/StreamingAssets/movenet_multipose.tflite`. The model reports up to six people. The stage draws shoulders, elbows, wrists, hips, knees, and ankles.
+`Assets/Scenes/Camera_MoCap.unity` is the motion-capture scene, ready to open. The `Camera_MoCap` object in that scene already has the capture installed. It reads MoveNet MultiPose Lightning from `Assets/StreamingAssets/movenet_multipose.tflite`. The model reports up to six people. The stage shows the webcam and draws shoulders, elbows, wrists, hips, knees, and ankles on that picture.
 
-The camera stays on this machine. The picture is not shown and it is not saved. Nose, eye, and ear points are thrown away before anything is drawn. MoveNet Lightning measures a hand at the wrist. It does not output finger joints, so the display does not invent any.
+Two checkboxes on **Camera_MoCap** fit the stage to a game:
+
+- **Show Webcam** draws the camera picture. Uncheck it to hide the picture. Capture keeps running.
+- **Show Skeleton** draws the pose. Uncheck it to hide the skeleton. Capture keeps running.
+
+The camera stays on this machine. The picture is not saved. Nose, eye, and ear points are thrown away before the skeleton is drawn. MoveNet Lightning measures a hand at the wrist. It does not output finger joints, so the display does not invent any.
 
 | Key | Action |
 |---|---|
@@ -32,7 +37,7 @@ The lane is `Assets/Scenes/Main.unity`. Open that scene and press Play to run it
 
 ## Chromebook skeleton
 
-`skeleton.html` is a separate page. It shows the camera picture. The Unity scene does not.
+`skeleton.html` is a separate page. It shows the camera picture. The Unity scene shows it too, unless **Show Webcam** is unchecked.
 
 Chrome blocks the camera if you double-click the file in Downloads. From this folder:
 
@@ -124,7 +129,7 @@ The TensorFlow Lite interpreter comes from [TensorFlow Lite for Unity](https://g
 
 **The project does not compile, and `TensorFlowLite` is missing.** Wait for Package Manager to finish. The scoped registry in `Packages/manifest.json` points at `https://registry.npmjs.com` for `com.github.asus4`. You need a network connection the first time you open the project.
 
-**The preview is sideways or your left hand moves you right.** Press Q to rotate, and F if the mirror is backwards. The skeleton is drawn on the same crop the model sees, so once the skeleton matches your body the lanes will too.
+**The preview is sideways or your left hand moves you right.** Press Q to rotate, and F if the mirror is backwards. The webcam and the skeleton use the same crop, so once the skeleton sits on your body the lanes will too. Uncheck **Show Webcam** or **Show Skeleton** on **Camera_MoCap** when a game should hide that layer.
 
 **No camera in the list.** Plug one in or start a virtual camera, then wait a moment. The list refreshes on its own. The keyboard controls still run the lane.
 
